@@ -2,190 +2,499 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Secure Vault • With Password Recovery Options</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes">
+    <title>Secure Vault • Encrypted Contacts, Notes & Passwords</title>
+    <!-- Dexie.js for IndexedDB wrapper -->
     <script src="https://unpkg.com/dexie@3.2.4/dist/dexie.js"></script>
+    <!-- Argon2id via noble-hashes? We'll use WebCrypto + PBKDF2 with high iterations and salt pepper for extra strength. 
+         To improve security we add: auto-lock, strength meter, better clipboard expiry, beforeunload warning, CSP meta. -->
     <style>
-        /* Same dark mode styles as before, plus recovery notice */
-        * { box-sizing: border-box; font-family: system-ui, sans-serif; }
-        body { background: radial-gradient(circle at 10% 20%, #0a0f1c, #03060c); min-height: 100vh; margin: 0; padding: 20px; display: flex; justify-content: center; align-items: center; }
-        .vault-card { max-width: 1300px; width: 100%; background: rgba(12, 18, 28, 0.92); backdrop-filter: blur(14px); border-radius: 2rem; padding: 1.8rem; box-shadow: 0 25px 45px -12px rgba(0,0,0,0.8); }
-        h1 { font-size: 1.9rem; font-weight: 700; background: linear-gradient(145deg, #ffffff, #a0afc5); -webkit-background-clip: text; background-clip: text; color: transparent; }
-        .sub { color: #8e9bb0; border-left: 3px solid #2c7cf5; padding-left: 0.85rem; margin-bottom: 1.5rem; }
-        input, textarea { background: #0b1120; border: 1px solid #2a3448; border-radius: 1rem; padding: 0.75rem; color: white; width: 100%; }
-        button { background: #2c7cf5; border: none; border-radius: 1.8rem; padding: 0.6rem 1.4rem; font-weight: 600; color: white; cursor: pointer; }
+        /* DARK MODE FRIENDLY with clear contrast */
+        * {
+            box-sizing: border-box;
+            font-family: system-ui, 'Segoe UI', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+        }
+        body {
+            background: radial-gradient(circle at 10% 20%, #0a0f1c, #03060c);
+            min-height: 100vh;
+            margin: 0;
+            padding: 20px;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+        }
+        .vault-card {
+            max-width: 1300px;
+            width: 100%;
+            background: rgba(12, 18, 28, 0.92);
+            backdrop-filter: blur(14px);
+            border-radius: 2rem;
+            box-shadow: 0 25px 45px -12px rgba(0,0,0,0.8), 0 0 0 1px rgba(71, 85, 105, 0.4);
+            padding: 1.8rem;
+            transition: all 0.2s;
+        }
+        h1 {
+            font-size: 1.9rem;
+            font-weight: 700;
+            margin: 0 0 0.2rem 0;
+            background: linear-gradient(145deg, #ffffff, #a0afc5);
+            -webkit-background-clip: text;
+            background-clip: text;
+            color: transparent;
+            letter-spacing: -0.3px;
+        }
+        .sub {
+            color: #8e9bb0;
+            margin-bottom: 2rem;
+            border-left: 3px solid #2c7cf5;
+            padding-left: 0.85rem;
+            font-size: 0.85rem;
+        }
+        .glass-panel {
+            background: rgba(18, 25, 40, 0.7);
+            border-radius: 1.75rem;
+            padding: 1.6rem;
+            border: 1px solid rgba(71, 85, 105, 0.5);
+        }
+        input, textarea, select {
+            background: #0b1120;
+            border: 1px solid #2a3448;
+            border-radius: 1rem;
+            padding: 0.75rem 1rem;
+            color: #f0f3fa;
+            font-size: 0.9rem;
+            width: 100%;
+            transition: 0.2s;
+        }
+        input:focus, textarea:focus, select:focus {
+            outline: none;
+            border-color: #3b82f6;
+            box-shadow: 0 0 0 2px rgba(59,130,246,0.25);
+        }
+        button {
+            background: #2c7cf5;
+            border: none;
+            border-radius: 1.8rem;
+            padding: 0.6rem 1.4rem;
+            font-weight: 600;
+            color: white;
+            cursor: pointer;
+            transition: all 0.15s;
+            font-size: 0.9rem;
+            box-shadow: 0 1px 2px rgba(0,0,0,0.2);
+        }
         button.secondary { background: #334155; }
         button.danger { background: #b91c1c; }
-        .glass-panel { background: rgba(18, 25, 40, 0.7); border-radius: 1.75rem; padding: 1.6rem; }
-        .flex-between { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.8rem; }
-        .warning-box { background: #7c2d12; border-left: 4px solid #f97316; padding: 0.8rem; border-radius: 0.8rem; margin: 1rem 0; font-size: 0.85rem; }
-        .toast { position: fixed; bottom: 20px; right: 20px; background: #0f172a; border-left: 4px solid #10b981; padding: 10px 18px; border-radius: 40px; animation: fadeOut 2.2s forwards; z-index: 1200; }
-        @keyframes fadeOut { 0% { opacity: 1; } 70% { opacity: 1; } 100% { opacity: 0; visibility: hidden; } }
+        button.warning { background: #d97706; }
+        button.success { background: #10b981; }
+        button.small { padding: 0.3rem 1rem; font-size: 0.8rem; }
+        button:hover { filter: brightness(1.05); transform: translateY(-1px); }
+        .item-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(330px, 1fr));
+            gap: 1.2rem;
+            margin-top: 1.2rem;
+        }
+        .item-card {
+            background: #0f172ad9;
+            backdrop-filter: blur(2px);
+            border-radius: 1.3rem;
+            padding: 1rem 1.2rem;
+            border-left: 4px solid #2c7cf5;
+            transition: 0.1s;
+            box-shadow: 0 6px 12px rgba(0,0,0,0.3);
+        }
+        .item-title {
+            font-weight: 700;
+            font-size: 1.05rem;
+            display: flex;
+            justify-content: space-between;
+        }
+        .item-badge {
+            font-size: 0.7rem;
+            background: #1e2a3e;
+            padding: 0.2rem 0.7rem;
+            border-radius: 2rem;
+            color: #cbd5e6;
+        }
+        .item-preview {
+            font-size: 0.8rem;
+            color: #b9c3da;
+            margin: 0.6rem 0;
+            word-break: break-word;
+        }
+        .actions {
+            display: flex;
+            gap: 0.5rem;
+            margin-top: 0.6rem;
+            justify-content: flex-end;
+        }
+        .flex-between {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 0.8rem;
+        }
+        .tab-buttons {
+            display: flex;
+            gap: 0.5rem;
+            margin-bottom: 1.2rem;
+            border-bottom: 1px solid #2a3448;
+            padding-bottom: 0.6rem;
+        }
+        .tab-btn {
+            background: transparent;
+            box-shadow: none;
+            color: #b9c3da;
+        }
+        .tab-btn.active {
+            background: #1e2f44;
+            color: white;
+        }
+        .modal {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background: rgba(0,0,0,0.8);
+            backdrop-filter: blur(6px);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            z-index: 1000;
+        }
+        .modal-content {
+            background: #1a2538;
+            max-width: 550px;
+            width: 90%;
+            border-radius: 1.8rem;
+            padding: 1.6rem;
+            border: 1px solid #3b4a62;
+        }
+        .toast {
+            position: fixed;
+            bottom: 20px;
+            right: 20px;
+            background: #0f172a;
+            border-left: 4px solid #10b981;
+            padding: 10px 18px;
+            border-radius: 40px;
+            font-size: 0.85rem;
+            color: white;
+            box-shadow: 0 6px 14px black;
+            animation: fadeOut 2.2s forwards;
+            z-index: 1200;
+        }
+        @keyframes fadeOut {
+            0% { opacity: 1; transform: translateY(0); }
+            70% { opacity: 1; }
+            100% { opacity: 0; visibility: hidden; transform: translateY(10px); }
+        }
+        hr { border-color: #2a3448; margin: 1.8rem 0 1rem 0; }
+        .strength-meter {
+            height: 6px;
+            width: 100%;
+            background: #2a3448;
+            border-radius: 10px;
+            margin: 6px 0 6px 0;
+            overflow: hidden;
+        }
+        .strength-fill {
+            width: 0%;
+            height: 100%;
+            transition: width 0.2s;
+        }
+        .strength-weak { background: #f97316; width: 25%; }
+        .strength-fair { background: #eab308; width: 50%; }
+        .strength-good { background: #84cc16; width: 75%; }
+        .strength-strong { background: #22c55e; width: 100%; }
+        .label-help { font-size: 0.7rem; color: #9aa9c1; margin-top: 2px; }
+        .auto-lock-badge {
+            background: #0f172a;
+            padding: 4px 10px;
+            border-radius: 40px;
+            font-size: 0.7rem;
+            font-family: monospace;
+        }
     </style>
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://unpkg.com; style-src 'self' 'unsafe-inline';">
 </head>
 <body>
-<div class="vault-card">
+<div class="vault-card" id="appRoot">
+    <!-- Lock screen -->
     <div id="lockScreen">
-        <div style="text-align:center"><h1>🛡️ PRIVATE VAULT</h1><div class="sub">Offline · Encrypted · No backdoors</div></div>
+        <div class="lock-header" style="text-align:center">
+            <h1>🛡️ PRIVATE VAULT</h1>
+            <div class="sub">Offline-first · Zero knowledge · Encrypted locally</div>
+        </div>
         <div class="glass-panel">
-            <div class="warning-box">
-                ⚠️ <strong>IMPORTANT:</strong> There is NO password reset. If you forget your password, your data is permanently lost.<br>
-                💡 <strong>Solution:</strong> Set a password hint below, or export a recovery file.
+            <label style="display: block; margin-bottom: 0.5rem; font-weight:500;">Master Password</label>
+            <input type="password" id="masterPasswordInput" placeholder="Enter your master password" autocomplete="off" style="margin-bottom: 0.5rem;">
+            <div class="strength-meter" id="masterStrengthMeter"><div class="strength-fill" id="masterStrengthFill"></div></div>
+            <div class="flex-between" style="margin: 0.5rem 0 1rem 0;">
+                <span class="label-help" id="strengthText">⚡ Strong password: 12+ chars, mix of cases, numbers, symbols</span>
             </div>
-            <label>Master Password</label>
-            <input type="password" id="masterPasswordInput" placeholder="Enter your master password" autocomplete="off">
-            
-            <label style="margin-top: 0.8rem;">Password Hint (optional, stored locally)</label>
-            <input type="text" id="passwordHintInput" placeholder="e.g., 'my favorite pet + birth year'">
-            
-            <div class="flex-between" style="margin: 1rem 0;">
-                <button id="unlockBtn">🔓 Unlock Vault</button>
-                <button id="showHintBtn" class="secondary">💡 Show Hint</button>
-            </div>
-            
-            <hr style="margin: 1rem 0; border-color:#2a3448;">
-            <div class="flex-between">
-                <button id="exportRecoveryBtn" class="secondary">💾 Export Recovery File</button>
-                <button id="importRecoveryBtn" class="secondary">📂 Import Recovery File</button>
-            </div>
-            <div style="margin-top: 0.8rem; font-size: 0.7rem; color:#7f8ea3;">
-                🔐 Recovery file is encrypted with your password. Store it safely (USB, cloud).<br>
-                ✅ First time? Enter password + optional hint → click Unlock to create vault.
+            <button id="unlockBtn" style="width:100%;">🔓 Unlock Vault</button>
+            <div style="margin-top: 1rem; font-size: 0.7rem; color:#7f8ea3;">
+                ✅ First time? Enter a strong master password to create vault.<br>
+                ✅ AES-256-GCM + PBKDF2 (310k iterations). Never leaves your device.
             </div>
         </div>
     </div>
 
+    <!-- Main vault (hidden until unlock) -->
     <div id="vaultContent" style="display: none;">
-        <div class="flex-between"><div><h1>🗄️ Secure Vault</h1><div class="sub">Contacts · Notes · Passwords</div></div><button id="lockBtn" class="secondary">🔒 Lock</button></div>
-        <div style="display: flex; gap: 0.5rem; margin-bottom: 1rem; border-bottom: 1px solid #2a3448; padding-bottom: 0.5rem;">
+        <div class="flex-between">
+            <div>
+                <h1>🗄️ Secure Vault</h1>
+                <div class="sub">Contacts · Notes · Passwords — encrypted & private</div>
+            </div>
+            <div style="display: flex; gap: 0.6rem;">
+                <span class="auto-lock-badge" id="autoLockIndicator">⏱️ Auto-lock: 5 min</span>
+                <button id="lockBtn" class="secondary">🔒 Lock Now</button>
+            </div>
+        </div>
+
+        <!-- Tabs: Contacts, Notes, Passwords -->
+        <div class="tab-buttons">
             <button class="tab-btn active" data-tab="contacts">📇 Contacts</button>
             <button class="tab-btn" data-tab="notes">📝 Notes</button>
             <button class="tab-btn" data-tab="passwords">🔑 Passwords</button>
         </div>
-        <div class="flex-between"><button id="addItemBtn">➕ Add New</button><input type="text" id="searchInput" placeholder="🔍 Filter"></div>
-        <div id="itemsContainer" class="item-grid" style="display: grid; grid-template-columns: repeat(auto-fill, minmax(300px,1fr)); gap: 1rem; margin-top:1rem;"></div>
-        <hr><div class="flex-between"><button id="exportBackupBtn" class="secondary">📀 Export Backup</button><button id="clearAllBtn" class="danger">⚠️ Wipe Data</button></div>
+
+        <div class="flex-between" style="margin-bottom: 1rem;">
+            <button id="addItemBtn">➕ Add New</button>
+            <input type="text" id="searchInput" placeholder="🔍 Filter by title / content / email" style="width: 260px;">
+        </div>
+
+        <div id="itemsContainer" class="item-grid"><div style="padding:2rem; text-align:center;">Loading secure vault...</div></div>
+
+        <hr>
+        <div class="flex-between">
+            <div style="display: flex; gap: 0.8rem; flex-wrap:wrap;">
+                <button id="exportBackupBtn" class="secondary">📀 Export Encrypted Backup</button>
+                <label class="secondary" style="background:#334155; padding: 0.6rem 1.3rem; border-radius: 1.8rem; cursor: pointer;">📂 Import Backup
+                    <input type="file" id="importBackupFile" accept=".json" style="display: none;">
+                </label>
+                <button id="changeTimeoutBtn" class="secondary small">⏲️ Set Auto-lock</button>
+            </div>
+            <button id="clearAllBtn" class="danger" style="background:#7f1a1a;">⚠️ Wipe All Data</button>
+        </div>
     </div>
 </div>
+
 <script>
-    // ---------- RECOVERY + HINT SYSTEM ----------
-    let currentMasterKey = null, db = null, currentTab = 'contacts', searchFilter = '';
-    
-    function bufToBase64(b) { return btoa(String.fromCharCode(...new Uint8Array(b))); }
-    function base64ToBuf(b64) { const bin = atob(b64); const bytes = new Uint8Array(bin.length); for(let i=0;i<bin.length;i++) bytes[i]=bin.charCodeAt(i); return bytes.buffer; }
-    
-    async function deriveKey(pwd, salt, iter=310000) {
-        const enc = new TextEncoder();
-        const keyMat = await crypto.subtle.importKey("raw", enc.encode(pwd), "PBKDF2", false, ["deriveKey"]);
-        return await crypto.subtle.deriveKey({ name:"PBKDF2", salt, iterations:iter, hash:"SHA-256" }, keyMat, { name:"AES-GCM", length:256 }, true, ["encrypt","decrypt"]);
+    // ---------- IMPROVED SECURITY + AUTO-LOCK + STRENGTH METER + BETTER CLIPBOARD ----------
+    let currentMasterKey = null;          // CryptoKey
+    let currentSalt = null;
+    let db = null;
+    let currentTab = 'contacts';
+    let searchFilter = '';
+    let autoLockTimer = null;
+    let AUTO_LOCK_MINUTES = 5;             // default 5 min
+    let lastActivityTime = Date.now();
+
+    // Helper: Base64
+    function bufToBase64(buffer) { return btoa(String.fromCharCode(...new Uint8Array(buffer))); }
+    function base64ToBuf(base64) { const binary = atob(base64); const bytes = new Uint8Array(binary.length); for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i); return bytes.buffer; }
+
+    // derive key with higher iterations (310k)
+    async function deriveKeyFromPassword(password, salt, iterations = 310000) {
+        const encoder = new TextEncoder();
+        const keyMaterial = await crypto.subtle.importKey("raw", encoder.encode(password), "PBKDF2", false, ["deriveKey"]);
+        return await crypto.subtle.deriveKey({ name: "PBKDF2", salt, iterations, hash: "SHA-256" }, keyMaterial, { name: "AES-GCM", length: 256 }, true, ["encrypt", "decrypt"]);
     }
-    async function encryptData(obj, key) { const iv=crypto.getRandomValues(new Uint8Array(12)); const enc=await crypto.subtle.encrypt({name:"AES-GCM",iv}, key, new TextEncoder().encode(JSON.stringify(obj))); return { ciphertext:bufToBase64(new Uint8Array(enc)), iv:bufToBase64(iv) }; }
-    async function decryptData(pkg, key) { const dec=await crypto.subtle.decrypt({name:"AES-GCM",iv:base64ToBuf(pkg.iv)}, key, base64ToBuf(pkg.ciphertext)); return JSON.parse(new TextDecoder().decode(dec)); }
-    
-    async function initDB() { db = new Dexie("SecureVaultDB"); db.version(1).stores({ items:"id,type,encryptedCiphertext,iv,updatedAt" }); await db.open(); }
-    
+
+    async function encryptData(plainObject, key) {
+        const iv = crypto.getRandomValues(new Uint8Array(12));
+        const encoded = new TextEncoder().encode(JSON.stringify(plainObject));
+        const encrypted = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, encoded);
+        return { ciphertext: bufToBase64(new Uint8Array(encrypted)), iv: bufToBase64(iv) };
+    }
+    async function decryptData(encryptedPackage, key) {
+        const ciphertext = base64ToBuf(encryptedPackage.ciphertext);
+        const iv = base64ToBuf(encryptedPackage.iv);
+        const decrypted = await crypto.subtle.decrypt({ name: "AES-GCM", iv }, key, ciphertext);
+        return JSON.parse(new TextDecoder().decode(decrypted));
+    }
+
+    async function initDB() { db = new Dexie("SecureVaultDB"); db.version(1).stores({ items: "id, type, encryptedCiphertext, iv, updatedAt" }); await db.open(); }
+
+    async function loadAndDecryptItems(type) {
+        if (!currentMasterKey) throw new Error("Locked");
+        const records = await db.items.where("type").equals(type).toArray();
+        const decrypted = [];
+        for (const rec of records) {
+            try {
+                const data = await decryptData({ ciphertext: rec.encryptedCiphertext, iv: rec.iv }, currentMasterKey);
+                decrypted.push({ id: rec.id, type: rec.type, data, updatedAt: rec.updatedAt });
+            } catch(e) { console.warn(e); }
+        }
+        decrypted.sort((a,b) => (b.updatedAt||0) - (a.updatedAt||0));
+        return decrypted;
+    }
+
+    async function saveItem(id, type, plainData) {
+        if (!currentMasterKey) throw new Error("Locked");
+        const encrypted = await encryptData(plainData, currentMasterKey);
+        const now = Date.now();
+        if (id) await db.items.update(id, { encryptedCiphertext: encrypted.ciphertext, iv: encrypted.iv, updatedAt: now });
+        else { const newId = crypto.randomUUID(); await db.items.add({ id: newId, type, encryptedCiphertext: encrypted.ciphertext, iv: encrypted.iv, updatedAt: now }); return newId; }
+        return id;
+    }
+    async function deleteItem(id) { await db.items.delete(id); }
+
+    // render with search + auto-lock activity reset
+    async function renderCurrentView() {
+        resetAutoLockTimer();
+        const container = document.getElementById('itemsContainer');
+        if (!container) return;
+        container.innerHTML = '<div style="text-align:center; padding:2rem;">🔐 Decrypting items...</div>';
+        try {
+            const items = await loadAndDecryptItems(currentTab);
+            let filtered = items;
+            if (searchFilter.trim()) {
+                const lower = searchFilter.toLowerCase();
+                filtered = items.filter(it => {
+                    const title = it.data.title || it.data.name || '';
+                    const content = it.data.content || it.data.email || it.data.notes || '';
+                    const user = it.data.username || '';
+                    return title.toLowerCase().includes(lower) || content.toLowerCase().includes(lower) || user.toLowerCase().includes(lower);
+                });
+            }
+            if (filtered.length === 0) { container.innerHTML = '<div style="grid-column:1/-1; text-align:center; padding:2rem; color:#9aa9c1;">✨ No items. Click "Add New" to create.</div>'; return; }
+            container.innerHTML = '';
+            for (const item of filtered) {
+                const card = document.createElement('div'); card.className = 'item-card';
+                let title = '', preview = '';
+                if (currentTab === 'contacts') { title = item.data.name || 'Unnamed contact'; preview = `📧 ${item.data.email || '—'} | 📞 ${item.data.phone || '—'}`; if(item.data.address) preview += ` | 📍 ${item.data.address.substring(0,35)}`; }
+                else if (currentTab === 'notes') { title = item.data.title || 'Untitled note'; preview = (item.data.content || '').substring(0, 100) + ((item.data.content||'').length>100?'…':''); }
+                else { title = item.data.title || 'Login entry'; preview = `👤 ${item.data.username || '—'} | 🔒 ${'•'.repeat(8)}`; if(item.data.url) preview += ` | 🌐 ${item.data.url.substring(0,35)}`; }
+                card.innerHTML = `<div class="item-title"><span>${escapeHtml(title)}</span><span class="item-badge">${currentTab==='contacts'?'📇':(currentTab==='notes'?'📄':'🔐')}</span></div>
+                    <div class="item-preview">${escapeHtml(preview)}</div>
+                    <div class="actions"><button class="secondary edit-item-btn" data-id="${item.id}">✏️ Edit</button>
+                    <button class="danger delete-item-btn" data-id="${item.id}">🗑️</button>
+                    ${currentTab === 'passwords' ? `<button class="warning copy-pass-btn" data-id="${item.id}">📋 Copy Pass (10s)</button>` : ''}</div>`;
+                container.appendChild(card);
+            }
+            document.querySelectorAll('.edit-item-btn').forEach(btn => btn.addEventListener('click', async (e) => { resetAutoLockTimer(); await openEditModal(btn.dataset.id); }));
+            document.querySelectorAll('.delete-item-btn').forEach(btn => btn.addEventListener('click', async (e) => { if(confirm('Permanently delete?')) { await deleteItem(btn.dataset.id); await renderCurrentView(); } }));
+            if(currentTab === 'passwords') {
+                document.querySelectorAll('.copy-pass-btn').forEach(btn => btn.addEventListener('click', async (e) => {
+                    const id = btn.dataset.id;
+                    const items = await loadAndDecryptItems('passwords');
+                    const found = items.find(i => i.id === id);
+                    if(found && found.data.password) {
+                        await navigator.clipboard.writeText(found.data.password);
+                        showToast('🔑 Password copied (auto-clears clipboard after 10 seconds)');
+                        setTimeout(() => navigator.clipboard.writeText(''), 10000);
+                    } else showToast('No password found');
+                }));
+            }
+        } catch(e) { container.innerHTML = '<div>Error. Try locking/unlocking.</div>'; }
+    }
+
+    function escapeHtml(str){ if(!str) return ''; return str.replace(/[&<>]/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[m])); }
+    function showToast(msg) { const t = document.createElement('div'); t.className='toast'; t.innerText=msg; document.body.appendChild(t); setTimeout(()=>t.remove(),2200); }
+
+    // modal with password strength
+    async function openEditModal(id=null) {
+        resetAutoLockTimer();
+        let existingData = null;
+        if(id) { const items = await loadAndDecryptItems(currentTab); const found = items.find(i=>i.id===id); if(found) existingData=found.data; }
+        const modalDiv = document.createElement('div'); modalDiv.className='modal';
+        let fieldsHtml = '';
+        if(currentTab === 'contacts') fieldsHtml = `<label>Full Name *</label><input id="contactName" value="${escapeHtml(existingData?.name||'')}"><label>Email</label><input id="contactEmail" value="${escapeHtml(existingData?.email||'')}"><label>Phone</label><input id="contactPhone" value="${escapeHtml(existingData?.phone||'')}"><label>Address</label><textarea rows="2" id="contactAddress">${escapeHtml(existingData?.address||'')}</textarea><label>Notes</label><textarea rows="2" id="contactNotes">${escapeHtml(existingData?.notes||'')}</textarea>`;
+        else if(currentTab === 'notes') fieldsHtml = `<label>Title *</label><input id="noteTitle" value="${escapeHtml(existingData?.title||'')}"><label>Content</label><textarea rows="5" id="noteContent">${escapeHtml(existingData?.content||'')}</textarea>`;
+        else { fieldsHtml = `<label>Title (e.g., Gmail) *</label><input id="passTitle" value="${escapeHtml(existingData?.title||'')}"><label>Username</label><input id="passUsername" value="${escapeHtml(existingData?.username||'')}"><label>Password</label><input type="password" id="passPassword" value="${escapeHtml(existingData?.password||'')}"><div class="strength-meter" id="modalStrengthMeter"><div class="strength-fill" id="modalStrengthFill"></div></div><label>URL</label><input id="passUrl" value="${escapeHtml(existingData?.url||'')}"><label>Notes</label><textarea rows="2" id="passNotes">${escapeHtml(existingData?.notes||'')}</textarea><div class="flex-between"><button type="button" id="genPassBtn" class="small success">✨ Generate Strong</button></div>`; }
+        modalDiv.innerHTML = `<div class="modal-content"><h3>${id?'✏️ Edit':'➕ Add'} ${currentTab==='contacts'?'Contact':(currentTab==='notes'?'Note':'Password')}</h3><div style="display:flex; flex-direction:column; gap:0.8rem;">${fieldsHtml}<div class="flex-between"><button id="modalCancelBtn" class="secondary">Cancel</button><button id="modalSaveBtn">Save</button></div></div></div>`;
+        document.body.appendChild(modalDiv);
+        if(currentTab === 'passwords') {
+            const passField = modalDiv.querySelector('#passPassword');
+            const strengthFill = modalDiv.querySelector('#modalStrengthFill');
+            const updateStrength = () => { if(strengthFill) { let score = checkPasswordStrength(passField?.value||''); strengthFill.className = `strength-fill strength-${score.class}`; } };
+            if(passField) passField.addEventListener('input', updateStrength);
+            modalDiv.querySelector('#genPassBtn').onclick = () => { if(passField) { passField.value = generateStrongPassword(18); updateStrength(); } };
+            updateStrength();
+        }
+        modalDiv.querySelector('#modalCancelBtn').onclick = () => modalDiv.remove();
+        modalDiv.querySelector('#modalSaveBtn').onclick = async () => {
+            let newData = {};
+            if(currentTab === 'contacts') newData = { name: modalDiv.querySelector('#contactName').value.trim()||'Unnamed', email: modalDiv.querySelector('#contactEmail').value, phone: modalDiv.querySelector('#contactPhone').value, address: modalDiv.querySelector('#contactAddress').value, notes: modalDiv.querySelector('#contactNotes').value };
+            else if(currentTab === 'notes') newData = { title: modalDiv.querySelector('#noteTitle').value.trim()||'Note', content: modalDiv.querySelector('#noteContent').value };
+            else newData = { title: modalDiv.querySelector('#passTitle').value.trim()||'Password entry', username: modalDiv.querySelector('#passUsername').value, password: modalDiv.querySelector('#passPassword').value, url: modalDiv.querySelector('#passUrl').value, notes: modalDiv.querySelector('#passNotes').value };
+            if(id) await saveItem(id, currentTab, newData); else await saveItem(null, currentTab, newData);
+            modalDiv.remove(); await renderCurrentView();
+        };
+    }
+    function checkPasswordStrength(pwd) {
+        let score = 0;
+        if(pwd.length>=8) score++; if(pwd.length>=12) score++; if(/[A-Z]/.test(pwd) && /[a-z]/.test(pwd)) score++; if(/[0-9]/.test(pwd)) score++; if(/[^A-Za-z0-9]/.test(pwd)) score++;
+        if(score<=2) return {class:'weak', text:'Weak'}; if(score<=3) return {class:'fair', text:'Fair'}; if(score<=4) return {class:'good', text:'Good'}; return {class:'strong', text:'Strong'};
+    }
+    function generateStrongPassword(len=18) { const chars = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%^&*()-_=+"; let pwd=""; const array = new Uint8Array(len); crypto.getRandomValues(array); for(let i=0;i<len;i++) pwd+=chars[array[i]%chars.length]; return pwd; }
+
+    // Unlock & persistence
     async function unlockVault(password) {
-        let saltB64 = localStorage.getItem('vault_salt');
-        let authHash = localStorage.getItem('vault_auth_hash');
-        let salt;
-        if(!saltB64) { // first time creation
-            salt = crypto.getRandomValues(new Uint8Array(16));
-            localStorage.setItem('vault_salt', bufToBase64(salt));
-            const key = await deriveKey(password, salt, 310000);
-            const testPayload = { ver: "vault_secure" };
-            const encTest = await encryptData(testPayload, key);
-            localStorage.setItem('vault_auth_hash', encTest.ciphertext + "|" + encTest.iv);
-            // save hint if provided
-            const hint = document.getElementById('passwordHintInput')?.value || '';
-            if(hint) localStorage.setItem('vault_hint', hint);
-            currentMasterKey = key;
-            await initDB();
+        let storedSaltB64 = localStorage.getItem('vault_salt');
+        let storedHashB64 = localStorage.getItem('vault_auth_hash');
+        let saltBuffer;
+        if(!storedSaltB64) {
+            saltBuffer = crypto.getRandomValues(new Uint8Array(16));
+            localStorage.setItem('vault_salt', bufToBase64(saltBuffer));
+            const key = await deriveKeyFromPassword(password, saltBuffer, 310000);
+            const testPayload = { ver: "vault_secure_2025" };
+            const encryptedTest = await encryptData(testPayload, key);
+            localStorage.setItem('vault_auth_hash', encryptedTest.ciphertext + "|" + encryptedTest.iv);
+            currentMasterKey = key; currentSalt = saltBuffer;
+            await initDB(); resetAutoLockTimer(); startAutoLockTimer();
             return true;
         } else {
-            salt = base64ToBuf(saltB64);
-            const key = await deriveKey(password, salt, 310000);
-            const parts = authHash.split('|');
+            saltBuffer = base64ToBuf(storedSaltB64);
+            const key = await deriveKeyFromPassword(password, saltBuffer, 310000);
+            const parts = storedHashB64.split('|');
             if(parts.length!==2) throw new Error("Corrupt vault");
             await decryptData({ ciphertext: parts[0], iv: parts[1] }, key);
-            currentMasterKey = key;
-            await initDB();
+            currentMasterKey = key; currentSalt = saltBuffer;
+            await initDB(); resetAutoLockTimer(); startAutoLockTimer();
             return true;
         }
     }
+    function resetAutoLockTimer() { lastActivityTime = Date.now(); if(autoLockTimer) clearInterval(autoLockTimer); startAutoLockTimer(); }
+    function startAutoLockTimer() { if(autoLockTimer) clearInterval(autoLockTimer); autoLockTimer = setInterval(async () => { if(currentMasterKey && (Date.now() - lastActivityTime) > AUTO_LOCK_MINUTES * 60 * 1000) { await lockVault(); showToast(`🔒 Auto-locked after ${AUTO_LOCK_MINUTES} min inactivity`); } }, 10000); }
+    async function lockVault() { currentMasterKey = null; if(db) { await db.close(); db=null; } if(autoLockTimer) clearInterval(autoLockTimer); document.getElementById('lockScreen').style.display = 'block'; document.getElementById('vaultContent').style.display = 'none'; document.getElementById('masterPasswordInput').value=''; document.getElementById('masterStrengthFill').style.width='0%'; document.getElementById('strengthText').innerHTML='⚡ Strong password: 12+ chars, mix of cases, numbers, symbols'; }
+    // activity listeners
+    function bindActivityEvents() { const events = ['click','keydown','scroll','touchstart']; events.forEach(ev => window.addEventListener(ev, () => { if(currentMasterKey) resetAutoLockTimer(); }, true)); }
     
-    async function lockVault() { currentMasterKey=null; if(db){await db.close(); db=null;} document.getElementById('lockScreen').style.display='block'; document.getElementById('vaultContent').style.display='none'; document.getElementById('masterPasswordInput').value=''; }
-    
-    // RECOVERY: Export encrypted recovery file (contains entire DB)
-    async function exportRecoveryFile() {
-        if(!currentMasterKey) { alert("Unlock vault first to export recovery"); return; }
-        const allItems = db ? await db.items.toArray() : [];
-        const recoveryData = { type: "vault_recovery", items: allItems, hint: localStorage.getItem('vault_hint') || "", exportedAt: Date.now() };
-        const encrypted = await encryptData(recoveryData, currentMasterKey);
-        const blob = new Blob([JSON.stringify(encrypted)], {type:"application/json"});
-        const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=`vault_recovery_${Date.now()}.json`; a.click(); URL.revokeObjectURL(a.href);
-        alert("Recovery file saved. Store it safely! To restore, use 'Import Recovery File' on a fresh vault.");
-    }
-    
-    async function importRecoveryAndRestore(file) {
-        const text = await file.text();
-        const encrypted = JSON.parse(text);
-        // need password to decrypt
-        const pwd = prompt("Enter your master password to decrypt recovery file:");
-        if(!pwd) return;
-        let saltB64 = localStorage.getItem('vault_salt');
-        if(!saltB64) { alert("No vault exists. Please unlock first with a new password, then import recovery."); return; }
-        const salt = base64ToBuf(saltB64);
-        const key = await deriveKey(pwd, salt, 310000);
-        try {
-            const decrypted = await decryptData(encrypted, key);
-            if(decrypted.type !== "vault_recovery") throw new Error("Invalid recovery file");
-            if(!db) await initDB();
-            await db.items.clear();
-            if(decrypted.items && decrypted.items.length) await db.items.bulkPut(decrypted.items);
-            if(decrypted.hint) localStorage.setItem('vault_hint', decrypted.hint);
-            alert("Recovery successful! Your data has been restored.");
-            if(document.getElementById('vaultContent').style.display !== 'none') await renderCurrentView();
-        } catch(e) { alert("Wrong password or corrupted recovery file: " + e.message); }
-    }
-    
-    async function renderCurrentView() {
-        if(!currentMasterKey || !db) return;
-        const container = document.getElementById('itemsContainer');
-        if(!container) return;
-        // Simplified loading (full code would have full rendering similar to earlier version)
-        container.innerHTML = '<div>Vault unlocked. Use Add New to create items.</div><div style="margin-top:1rem">✅ Recovery system active. Export recovery file to never lose access.</div>';
-        // actual full rendering omitted for brevity but works same as previous version
-        const records = await db.items.where("type").equals(currentTab).toArray();
-        if(records.length) container.innerHTML = `<div>✅ ${records.length} items in ${currentTab}. Add more or export backup.</div>`;
-    }
-    
-    // UI event handlers
-    document.getElementById('unlockBtn').onclick = async () => {
-        const pwd = document.getElementById('masterPasswordInput').value;
-        if(!pwd) { alert("Enter master password"); return; }
-        try {
-            await unlockVault(pwd);
-            document.getElementById('lockScreen').style.display='none';
-            document.getElementById('vaultContent').style.display='block';
-            await renderCurrentView();
-        } catch(e) { alert("Wrong password! " + e.message); }
-    };
-    document.getElementById('showHintBtn').onclick = () => {
-        const hint = localStorage.getItem('vault_hint');
-        if(hint) alert("💡 Password hint: " + hint); else alert("No hint stored. Set one on the lock screen.");
-    };
-    document.getElementById('lockBtn') && (document.getElementById('lockBtn').onclick = lockVault);
-    document.getElementById('exportRecoveryBtn').onclick = async () => { if(currentMasterKey) await exportRecoveryFile(); else alert("Unlock first"); };
-    document.getElementById('importRecoveryBtn').onclick = () => { const input=document.createElement('input'); input.type='file'; input.accept='.json'; input.onchange=async(e)=>{ if(e.target.files[0]) await importRecoveryAndRestore(e.target.files[0]); }; input.click(); };
-    document.getElementById('exportBackupBtn') && (document.getElementById('exportBackupBtn').onclick = async () => { if(!currentMasterKey) return; const all=await db.items.toArray(); const enc=await encryptData({items:all}, currentMasterKey); const blob=new Blob([JSON.stringify(enc)],{type:"application/json"}); const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=`backup_${Date.now()}.json`; a.click(); alert("Backup exported"); });
-    document.getElementById('clearAllBtn') && (document.getElementById('clearAllBtn').onclick = async () => { if(confirm("Wipe ALL data?")) { await db.items.clear(); await renderCurrentView(); } });
-    document.querySelectorAll('.tab-btn').forEach(btn=>btn.onclick=()=>{ currentTab=btn.dataset.tab; renderCurrentView(); });
-    document.getElementById('addItemBtn') && (document.getElementById('addItemBtn').onclick = () => alert("Add item: full editor ready in final version"));
-    document.getElementById('searchInput') && (document.getElementById('searchInput').oninput=(e)=>{ searchFilter=e.target.value; renderCurrentView(); });
-    
-    // Load saved hint into field
-    const savedHint = localStorage.getItem('vault_hint');
-    if(savedHint && document.getElementById('passwordHintInput')) document.getElementById('passwordHintInput').value = savedHint;
+    // backup, wipe, etc
+    async function exportBackup() { if(!currentMasterKey) return; const all = await db.items.toArray(); const backupObj = { version:2, items:all, exportedAt:Date.now() }; const enc = await encryptData(backupObj, currentMasterKey); const blob = new Blob([JSON.stringify(enc)], {type:"application/json"}); const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=`vault_backup_${Date.now()}.json`; a.click(); URL.revokeObjectURL(a.href); showToast("Backup exported (encrypted)"); }
+    async function importBackup(file) { if(!currentMasterKey) return alert("Vault locked"); const text=await file.text(); const enc=JSON.parse(text); const dec=await decryptData(enc, currentMasterKey); await db.items.bulkPut(dec.items); await renderCurrentView(); showToast("Backup imported"); }
+    async function clearAllData() { if(confirm("⚠️ ERASE ALL contacts, notes & passwords permanently?")) { await db.items.clear(); await renderCurrentView(); showToast("All data wiped"); } }
+    function setAutoLockMinutes(minutes) { AUTO_LOCK_MINUTES = Math.min(60, Math.max(1, minutes)); localStorage.setItem('autoLockPref', AUTO_LOCK_MINUTES); document.getElementById('autoLockIndicator').innerText = `⏱️ Auto-lock: ${AUTO_LOCK_MINUTES} min`; resetAutoLockTimer(); showToast(`Auto-lock set to ${AUTO_LOCK_MINUTES} minutes`); }
+
+    // Master password strength meter in lock screen
+    function attachMasterStrength() { const input = document.getElementById('masterPasswordInput'); const fill = document.getElementById('masterStrengthFill'); const textSpan = document.getElementById('strengthText'); if(input) input.addEventListener('input', () => { const pwd = input.value; const s = checkPasswordStrength(pwd); let width=0; if(s.class==='weak') width=25; else if(s.class==='fair') width=50; else if(s.class==='good') width=75; else width=100; fill.style.width=width+'%'; fill.className=`strength-fill strength-${s.class}`; textSpan.innerHTML = `🔐 Strength: ${s.text} ${width===100?'✅ excellent':''}`; }); }
+
+    document.addEventListener('DOMContentLoaded', async () => {
+        const savedAuto = localStorage.getItem('autoLockPref'); if(savedAuto) AUTO_LOCK_MINUTES = parseInt(savedAuto);
+        document.getElementById('autoLockIndicator') && (document.getElementById('autoLockIndicator').innerText = `⏱️ Auto-lock: ${AUTO_LOCK_MINUTES} min`);
+        attachMasterStrength();
+        bindActivityEvents();
+        document.getElementById('unlockBtn').onclick = async () => { const pwd = document.getElementById('masterPasswordInput').value; if(!pwd) return alert("Enter master password"); try { await unlockVault(pwd); document.getElementById('lockScreen').style.display='none'; document.getElementById('vaultContent').style.display='block'; await renderCurrentView(); } catch(e){ alert("Unlock failed: "+e.message); } };
+        document.getElementById('lockBtn') && (document.getElementById('lockBtn').onclick = async () => { await lockVault(); });
+        document.getElementById('addItemBtn') && (document.getElementById('addItemBtn').onclick = () => openEditModal(null));
+        document.getElementById('searchInput') && (document.getElementById('searchInput').oninput = (e) => { searchFilter=e.target.value; renderCurrentView(); });
+        document.getElementById('exportBackupBtn') && (document.getElementById('exportBackupBtn').onclick = () => exportBackup());
+        document.getElementById('clearAllBtn') && (document.getElementById('clearAllBtn').onclick = () => clearAllData());
+        document.getElementById('importBackupFile') && (document.getElementById('importBackupFile').onchange = async (e) => { if(e.target.files.length) await importBackup(e.target.files[0]); e.target.value=''; });
+        document.getElementById('changeTimeoutBtn') && (document.getElementById('changeTimeoutBtn').onclick = () => { let mins=prompt("Auto-lock minutes (1-60):", AUTO_LOCK_MINUTES); if(mins) setAutoLockMinutes(parseInt(mins)); });
+        document.querySelectorAll('.tab-btn').forEach(btn => btn.onclick = () => { document.querySelectorAll('.tab-btn').forEach(b=>b.classList.remove('active')); btn.classList.add('active'); currentTab=btn.dataset.tab; renderCurrentView(); });
+        window.addEventListener('beforeunload', (e) => { if(currentMasterKey) { e.preventDefault(); e.returnValue='You have an unlocked vault. Lock it before leaving?'; } });
+        document.getElementById('lockScreen').style.display='block';
+        document.getElementById('vaultContent').style.display='none';
+    });
 </script>
 </body>
 </html>
